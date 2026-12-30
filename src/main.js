@@ -18,16 +18,23 @@ const stats = ts => {
   return { borrowed, paid, owed: borrowed - paid, pct: borrowed > 0 ? Math.min(100, paid / borrowed * 100) : 0, lastPaid };
 };
 const state = { view: 'home', personId: null, sheet: null, note: '' };
-const go = (view, o = {}) => { Object.assign(state, { view, sheet: null }, o); render(); scrollTo(0, 0); };
-const openSheet = s => { state.sheet = s; render(); };
-const closeSheet = () => { state.sheet = null; render(); };
+// Every screen and sheet is a history entry, so the phone's back swipe steps back inside the app.
+const idx = () => history.state?.idx ?? 0;
+const push = () => history.pushState({ view: state.view, personId: state.personId, sheet: state.sheet, idx: idx() + 1 }, '');
+const go = (view, o = {}) => { Object.assign(state, { view, sheet: null }, o); push(); render(); scrollTo(0, 0); };
+const openSheet = s => { state.sheet = s; push(); render(); };
+const closeSheet = () => { if (history.state?.sheet) history.back(); else { state.sheet = null; render(); } };
+const finish = () => closeSheet();
+addEventListener('popstate', e => { const h = e.state || { view: 'home' }; Object.assign(state, { view: h.view, personId: h.personId ?? null, sheet: h.sheet ?? null }); render(); });
+if (history.state) Object.assign(state, { view: history.state.view, personId: history.state.personId ?? null, sheet: null });
+history.replaceState({ view: state.view, personId: state.personId, sheet: null, idx: idx() }, '');
 
 async function render() {
   const [people, txns] = await Promise.all([db.all('people'), db.all('txns')]);
   const html = state.view === 'person' && people.some(p => p.id === state.personId) ? personView(people, txns) : homeView(people, txns);
   $.innerHTML = html + sheetHtml(people, txns);
   const dlg = $.querySelector('dialog');
-  if (dlg) { dlg.addEventListener('close', () => { if (state.sheet) { state.sheet = null; render(); } }); dlg.showModal(); dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); }
+  if (dlg) { dlg.addEventListener('close', () => { if (state.sheet) closeSheet(); }); dlg.showModal(); dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); }
   bind(people, txns);
 }
 
@@ -89,7 +96,7 @@ function bind(people, all) {
   on('[data-t]', e => openSheet({ type: 'tx', id: +e.currentTarget.dataset.t }));
   on('[data-act]', async e => {
     const a = e.currentTarget.dataset.act, sh = state.sheet;
-    if (a === 'home') go('home');
+    if (a === 'home') { if (idx() > 0) history.back(); else go('home'); }
     else if (a === 'tools') openSheet({ type: 'tools' });
     else if (a === 'newperson') openSheet({ type: 'person' });
     else if (a === 'newtx') openSheet({ type: 'tx' });
@@ -97,14 +104,13 @@ function bind(people, all) {
     else if (a === 'delperson') { const p = people.find(x => x.id === state.personId); if (confirm(`Delete ${p.name} and all its transactions?`)) { await db.delPerson(p.id); go('home'); } }
     else if (a === 'deltx' && confirm('Delete this transaction?')) { await db.del('txns', sh.id); closeSheet(); }
   });
-  $.querySelector('#pf')?.addEventListener('submit', async e => { const n = new FormData(e.target).get('name').trim(); state.sheet = null; if (n) await db.put('people', { name: n }); render(); });
+  $.querySelector('#pf')?.addEventListener('submit', async e => { const n = new FormData(e.target).get('name').trim(); if (n) await db.put('people', { name: n }); finish(); });
   $.querySelector('#tf')?.addEventListener('submit', async e => {
     const f = new FormData(e.target), a = Math.abs(+f.get('amount')), ed = all.find(t => t.id === state.sheet.id);
     const keep = ed && dayInput(ed.date) === f.get('date');
     const when = keep ? ed.date : new Date(f.get('date') + 'T12:00:00').toISOString();
-    state.sheet = null;
     await db.put('txns', { ...(ed || {}), personId: state.personId, date: when, amount: f.get('kind') === 'credit' ? a : -a, description: f.get('description').trim() });
-    render();
+    finish();
   });
   $.querySelector('#imp')?.addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
@@ -114,7 +120,7 @@ function bind(people, all) {
       await db.replaceAll(r.people, r.txns);
       state.note = r.mismatches.length ? `Imported, but balances differ for: ${r.mismatches.join(', ')}` : `Imported ${r.txns.length} transactions. All balances match the file totals.`;
     } catch (err) { state.note = 'Import failed: ' + err.message + '. Choose the .xlsx exported from Debty.'; }
-    state.sheet = null; render();
+    finish();
   });
   $.querySelector('#exp')?.addEventListener('click', async () => {
     const [people, txns] = await Promise.all([db.all('people'), db.all('txns')]);
@@ -125,7 +131,7 @@ function bind(people, all) {
   $.querySelector('#rest')?.addEventListener('change', async e => {
     const file = e.target.files[0]; if (!file) return;
     try { const j = JSON.parse(await file.text()); if (confirm('Restore this backup? This replaces existing data.')) { await db.replaceAll(j.people, j.txns); state.note = 'Backup restored.'; } } catch (err) { state.note = 'Restore failed: ' + err.message + '. Choose a Debtii JSON backup.'; }
-    state.sheet = null; render();
+    finish();
   });
 }
 
