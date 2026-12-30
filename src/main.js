@@ -63,7 +63,8 @@ function renderPerson(people, all) {
       <input name="date" type="datetime-local" value="${toLocalInput(ed ? ed.date : new Date())}" required>
       <textarea name="description" rows="2" placeholder="Description (optional)">${esc(ed?.description)}</textarea>
       <div class="row"><button class="primary">${ed ? 'Save' : 'Add'}</button>${ed ? '<button type="button" class="ghost" id="cancel">Cancel</button><button type="button" class="danger" id="deltx">Delete</button>' : ''}</div></form>
-    ${ts.map(t => `<div class="card" data-t="${t.id}"><div><div>${day(t.date)}</div>${t.description ? `<div class="sub">${esc(t.description)}</div>` : ''}</div><div class="${t.amount > 0 ? 'credit' : 'debit'}">${t.amount > 0 ? '+' : '−'}${fmt(t.amount)}</div></div>`).join('')}</main>`;
+    ${ts.map(t => `<div class="card" data-t="${t.id}"><div><div>${day(t.date)}</div>${t.description ? `<div class="sub">${esc(t.description)}</div>` : ''}</div><div class="${t.amount > 0 ? 'credit' : 'debit'}">${t.amount > 0 ? '+' : '−'}${fmt(t.amount)}</div></div>`).join('')}</main><button class="fab" id="fab" aria-label="Add transaction">+</button>`;
+  $.querySelector('#fab').onclick = () => { scrollTo({ top: 0, behavior: 'smooth' }); $.querySelector('input[name=amount]').focus({ preventScroll: true }); };
   $.querySelector('#back').onclick = () => go('home');
   $.querySelector('#delp').onclick = async () => { if (confirm(`Delete ${p.name} and all its transactions?`)) { await db.delPerson(p.id); go('home'); } };
   $.querySelectorAll('[data-t]').forEach(e => e.onclick = () => { state.editId = +e.dataset.t; render(); scrollTo(0, 0); });
